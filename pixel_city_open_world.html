@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#101827"><title>Pixel City: Rise of the Underground</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101827;color:#fff;font-family:system-ui,Arial;touch-action:none}canvas{display:block;width:100vw;height:100dvh;image-rendering:pixelated;background:#283c32}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:2px 2px #111}
+#brand{position:absolute;top:12px;left:14px;font-weight:1000;letter-spacing:1px;font-size:clamp(14px,3vw,20px)}#brand span{color:#ffc857}
+#stats{position:absolute;top:44px;left:14px;background:#101827dd;border:2px solid #53647b;padding:7px 10px;border-radius:7px;font-size:12px;line-height:1.65}
+#mission{position:absolute;top:12px;right:12px;max-width:min(48vw,280px);background:#101827e8;border:2px solid #53647b;padding:9px 11px;border-radius:7px;font-size:12px}
+#mission b{color:#ffc857;display:block;font-size:13px;margin-bottom:3px}
+#tip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);background:#101827dd;border:1px solid #66758a;padding:7px 12px;border-radius:6px;font-size:11px;white-space:nowrap}
+#start,#pausePanel{position:fixed;inset:0;background:#101827ed;display:flex;align-items:center;justify-content:center;text-align:center;padding:22px;z-index:5}
+.card{width:min(440px,100%);background:#1b2939;border:3px solid #687b91;border-radius:12px;padding:24px;box-shadow:0 10px 40px #0009}
+h1{font-size:clamp(30px,8vw,48px);line-height:1;margin:0 0 8px}h1 span{color:#ffc857}.tag{color:#b9c8d8;margin:0 auto 18px;max-width:330px;font-size:14px;line-height:1.5}
+button{border:0;border-radius:7px;background:#ffc857;color:#19202b;font-weight:900;font-size:16px;padding:13px 18px;width:100%;margin-top:8px}
+.small{font-size:11px;color:#9eb0c3;margin-top:14px;line-height:1.5}
+#touch{position:fixed;inset:auto 0 24px 0;display:none;justify-content:space-between;align-items:end;padding:0 18px;pointer-events:none}
+.pad{display:grid;grid-template-columns:repeat(3,48px);grid-template-rows:repeat(2,44px);gap:4px;pointer-events:auto}
+.pad button,.actions button{width:auto;margin:0;padding:0;background:#142238d9;color:white;border:2px solid #8192a8;border-radius:8px;font-size:17px;touch-action:none}
+.pad button:nth-child(1){grid-column:2}.pad button:nth-child(2){grid-column:1;grid-row:2}.pad button:nth-child(3){grid-column:2;grid-row:2}.pad button:nth-child(4){grid-column:3;grid-row:2}
+.actions{display:flex;gap:7px;pointer-events:auto}.actions button{width:54px;height:48px;font-size:11px;font-weight:900}
+.hidden{display:none!important}
+@media(pointer:coarse){#touch{display:flex}#tip{bottom:145px}}
+</style></head><body>
+<canvas id="game"></canvas>
+<div id="hud"><div id="brand">PIXEL CITY <span>■</span></div><div id="stats">💵 $<span id="cash">0</span><br>❤ <span id="hp">100</span> &nbsp; ★ <span id="wanted">0</span><br><span id="vehicle">ON FOOT</span></div><div id="mission"><b id="missionTitle">CHAPTER 1 — A NEW START</b><span id="missionText">Find the yellow marker and press E.</span></div><div id="tip">WASD / ARROWS: MOVE · E: ENTER / EXIT CAR · SPACE: ACTION</div></div>
+<div id="touch"><div class="pad"><button data-key="ArrowUp">▲</button><button data-key="ArrowLeft">◀</button><button data-key="ArrowDown">▼</button><button data-key="ArrowRight">▶</button></div><div class="actions"><button id="touchE">ENTER<br>E</button><button id="touchSpace">ACTION</button></div></div>
+<div id="start"><div class="card"><h1>PIXEL <span>CITY</span></h1><p style="color:#ffc857;font-weight:900;letter-spacing:2px;margin:0 0 14px">RISE OF THE UNDERGROUND</p><p class="tag">A small open-world adventure. Explore the city, find a ride, complete jobs and stay ahead of the law.</p><button id="play">START STORY</button><button id="free" style="background:#7ed6a5">FREE ROAM</button><p class="small">Top-down pixel world · Keyboard and touch controls<br>Tip: press E near a car to get in or out.</p></div></div>
+<div id="pausePanel" class="hidden"><div class="card"><h1>PAUSED</h1><p class="tag">Take a break, street legend.</p><button id="resume">RESUME</button><button id="restart" style="background:#7ed6a5">RESTART STORY</button></div></div>
+<script>
+(()=>{
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d',{alpha:false});
+const W=2400,H=1800,T=40,ROAD=120,STEP=400;
+let cw=innerWidth,ch=innerHeight,dpr=1;
+function resize(){cw=innerWidth;ch=innerHeight;dpr=Math.min(devicePixelRatio||1,1.5);canvas.width=Math.floor(cw*dpr);canvas.height=Math.floor(ch*dpr);ctx.imageSmoothingEnabled=false}
+addEventListener('resize',resize);resize();
+const keys={},pressed={};addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();if(!keys[e.key.toLowerCase()]&&!keys[e.key])pressed[e.key.toLowerCase()]=true;keys[e.key.toLowerCase()]=true;keys[e.key]=true;if(e.key==='Escape')togglePause()});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;keys[e.key]=false});
+document.querySelectorAll('[data-key]').forEach(b=>{let k=b.dataset.key;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))});
+const touchE=()=>pressed.e=true, touchS=()=>pressed[' ']=true;
+document.getElementById('touchE').addEventListener('pointerdown',e=>{e.preventDefault();touchE()});
+document.getElementById('touchSpace').addEventListener('pointerdown',e=>{e.preventDefault();touchS()});
+const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const player={x:205,y:220,angle:0,hp:100,cash:0,inCar:false,car:null,speed:0};
+let cars=[],buildings=[],trees=[],people=[],cops=[],running=false,paused=false,free=false,wanted=0,crime=0,mission=0,notice='',noticeT=0,gameTime=0;
+function roadX(x){return Math.floor(x/STEP)*STEP+ROAD/2}
+function roadY(y){return Math.floor(y/STEP)*STEP+ROAD/2}
+function generate(){
+ buildings=[];trees=[];cars=[];people=[];
+ for(let gx=0;gx<6;gx++)for(let gy=0;gy<5;gy++){
+  let bx=gx*STEP+ROAD+24,by=gy*STEP+ROAD+24;
+  let bw=STEP-ROAD-48,bh=STEP-ROAD-48;
+  if(bx+bw>W||by+bh>H)continue;
+  let n=(gx+gy)%3===0?2:1;
+  for(let i=0;i<n;i++){
+   let x=bx+(n===2?i*(bw/2):0)+rand(8,20),y=by+rand(8,30);
+   let w=(n===2?bw/2-25:bw-rand(0,50)),h=bh-rand(0,25);
+   buildings.push({x,y,w,h,c:['#657486','#876e62','#687e79','#8b7a55','#5e718e'][Math.floor(rand(0,5))],roof:['#4a5968','#66574e','#52645e'][Math.floor(rand(0,3))]});
+  }
+  for(let i=0;i<7;i++)trees.push({x:bx+rand(0,bw),y:by+rand(0,bh),r:rand(7,11)});
+ }
+ const colors=['#d95757','#4e9acb','#e0b84f','#dedede','#a27bc8','#3eaa84'];
+ for(let i=0;i<46;i++){let x=rand(80,W-80),y=rand(80,H-80);if(!nearBuilding(x,y,25))cars.push({x,y,angle:rand(0,6.28),color:colors[i%colors.length],occupied:false})}
+ for(let i=0;i<55;i++){let x=rand(30,W-30),y=rand(30,H-30);if(!nearBuilding(x,y,12))people.push({x,y,dir:rand(0,6.28),t:rand(1,5),color:['#f3b27c','#d88db1','#9bc2d7'][i%3]})}
+}
+function nearBuilding(x,y,r){return buildings.some(b=>x+r>b.x&&x-r<b.x+b.w&&y+r>b.y&&y-r<b.y+b.h)}
+generate();
+function collides(x,y,r=10){return x<r||y<r||x>W-r||y>H-r||nearBuilding(x,y,r)}
+function msg(s){notice=s;noticeT=2.2}
+function start(isFree){free=isFree;running=true;paused=false;mission=isFree?3:0;player.x=205;player.y=220;player.hp=100;player.cash=0;player.inCar=false;player.car=null;player.speed=0;wanted=0;cops=[];cars.forEach(c=>c.occupied=false);updateHud();document.getElementById('start').classList.add('hidden');document.getElementById('pausePanel').classList.add('hidden');msg(isFree?'Free roam: explore the city!':'Find the yellow marker.')}
+document.getElementById('play').onclick=()=>start(false);document.getElementById('free').onclick=()=>start(true);
+function togglePause(){if(!running)return;paused=!paused;document.getElementById('pausePanel').classList.toggle('hidden',!paused)}
+document.getElementById('resume').onclick=()=>togglePause();document.getElementById('restart').onclick=()=>start(false);
+function updateHud(){
+ document.getElementById('cash').textContent=player.cash;document.getElementById('hp').textContent=player.hp;document.getElementById('wanted').textContent='★'.repeat(wanted)||'0';document.getElementById('vehicle').textContent=player.inCar?'IN VEHICLE':'ON FOOT';
+ const titles=['CHAPTER 1 — A NEW START','CHAPTER 2 — THE DELIVERY','CHAPTER 3 — CLEAN GETAWAY','FREE ROAM'];
+ const texts=['Find the yellow marker and press E.','Get into a car, then drive to the green drop-off marker.','Lose the police and return to the safehouse.','Explore anywhere. Find cars and see what the city hides.'];
+ document.getElementById('missionTitle').textContent=titles[mission]||titles[3];document.getElementById('missionText').textContent=texts[mission]||texts[3];
+}
+function interact(){
+ if(mission===0&&Math.hypot(player.x-205,player.y-220)<90){mission=1;player.cash+=50;msg('Milo: "I have a job. Get a car and make the delivery."');updateHud();return}
+ if(!player.inCar){
+  let c=cars.find(c=>!c.occupied&&Math.hypot(c.x-player.x,c.y-player.y)<48);
+  if(c){player.inCar=true;player.car=c;c.occupied=true;player.x=c.x;player.y=c.y;player.angle=c.angle;msg('You got into a car.');return}
+ }else{player.inCar=false;player.car.occupied=false;player.x+=Math.cos(player.angle+1.5)*28;player.y+=Math.sin(player.angle+1.5)*28;player.car=null;player.speed=0;msg('You got out.');return}
+ if(mission===1&&player.inCar&&Math.hypot(player.x-2050,player.y-1450)<120){mission=2;player.cash+=250;wanted=2;crime=18;msg('Delivery done! Police are on your tail.');updateHud();return}
+ if(mission===2&&wanted===0&&Math.hypot(player.x-205,y-220)<140){mission=3;player.cash+=500;msg('Job complete! You are on your own now.');updateHud();return}
+ if(!player.inCar)msg('Find a car or follow the yellow marker.');
+}
+function action(){if(pressed.e){interact()}if(pressed[' ']){if(player.inCar){wanted=Math.min(3,wanted+1);crime=15;msg('You made some noise! Police alerted.')}else{msg('Nothing to use here.')}}}
+function update(dt){
+ if(!running||paused)return;gameTime+=dt;action();
+ let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+ if(player.inCar){
+  if(dx)player.angle+=dx*2.3*dt;
+  let accel=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0);
+  player.speed=clamp(player.speed+accel*270*dt,-110,240);player.speed*=Math.pow(.91,dt*60);
+  let nx=player.x+Math.cos(player.angle)*player.speed*dt,ny=player.y+Math.sin(player.angle)*player.speed*dt;
+  if(!collides(nx,ny,15)){player.x=nx;player.y=ny;player.car.x=nx;player.car.y=ny;player.car.angle=player.angle}else{player.speed*=-.25;player.hp=Math.max(0,player.hp-3)}
+ }else{
+  let l=Math.hypot(dx,dy)||1;dx/=l;dy/=l;let sp=160;
+  let nx=player.x+dx*sp*dt,ny=player.y+dy*sp*dt;
+  if(!collides(nx,player.y,10))player.x=nx;if(!collides(player.x,ny,10))player.y=ny;
+  if(dx||dy)player.angle=Math.atan2(dy,dx);
+ }
+ // wandering pedestrians
+ people.forEach(p=>{p.t-=dt;if(p.t<0){p.dir=rand(0,6.28);p.t=rand(1,4)}let nx=p.x+Math.cos(p.dir)*18*dt,ny=p.y+Math.sin(p.dir)*18*dt;if(!collides(nx,ny,7)){p.x=nx;p.y=ny}else p.t=0});
+ if(wanted>0){
+  crime-=dt;if(crime<=0){wanted=Math.max(0,wanted-1);crime=12}
+  if(cops.length<wanted){let a=rand(0,6.28);cops.push({x:clamp(player.x+Math.cos(a)*420,20,W-20),y:clamp(player.y+Math.sin(a)*420,20,H-20)})}
+  cops.forEach(c=>{let a=Math.atan2(player.y-c.y,player.x-c.x),sp=90+wanted*18,nx=c.x+Math.cos(a)*sp*dt,ny=c.y+Math.sin(a)*sp*dt;if(!collides(nx,ny,12)){c.x=nx;c.y=ny}if(Math.hypot(player.x-c.x,player.y-c.y)<24){player.hp=Math.max(0,player.hp-12*dt);if(player.inCar)player.speed*=.97}});
+  if(wanted===0)cops=[];
+ }
+ if(player.hp<=0){player.hp=100;player.cash=Math.max(0,player.cash-100);player.x=205;player.y=220;player.inCar=false;if(player.car)player.car.occupied=false;player.car=null;wanted=0;cops=[];msg('Busted! You lost $100 and woke up at the safehouse.')}
+ if(noticeT>0)noticeT-=dt;updateHud();
+}
+function drawWorld(camX,camY){
+ ctx.fillStyle='#314b3c';ctx.fillRect(0,0,W,H);
+ // city blocks and road grid
+ for(let x=0;x<W;x+=STEP){ctx.fillStyle='#424b54';ctx.fillRect(x,0,ROAD,H);ctx.fillStyle='#d2bb75';for(let y=0;y<H;y+=45)ctx.fillRect(x+ROAD/2-2,y+8,4,20)}
+ for(let y=0;y<H;y+=STEP){ctx.fillStyle='#424b54';ctx.fillRect(0,y,W,ROAD);ctx.fillStyle='#d2bb75';for(let x=0;x<W;x+=45)ctx.fillRect(x+8,y+ROAD/2-2,20,4)}
+ // sidewalks
+ for(let x=0;x<W;x+=STEP){ctx.fillStyle='#8b9188';ctx.fillRect(x+ROAD-5,0,5,H);ctx.fillRect(x,0,5,H)}
+ for(let y=0;y<H;y+=STEP){ctx.fillStyle='#8b9188';ctx.fillRect(0,y+ROAD-5,W,5);ctx.fillRect(0,y,W,5)}
+ trees.forEach(t=>{ctx.fillStyle='#243a2e';ctx.fillRect(t.x-5,t.y+3,10,8);ctx.fillStyle='#3f8751';ctx.fillRect(t.x-t.r,t.y-t.r,t.r*2,t.r*2);ctx.fillStyle='#69a65d';ctx.fillRect(t.x-3,t.y-5,6,6)});
+ buildings.forEach(b=>{ctx.fillStyle='#1c252a';ctx.fillRect(b.x+7,b.y+8,b.w,b.h);ctx.fillStyle=b.c;ctx.fillRect(b.x,b.y,b.w,b.h);ctx.fillStyle=b.roof;ctx.fillRect(b.x+8,b.y+8,b.w-16,b.h-16);ctx.fillStyle='#a6b5b0';for(let xx=b.x+18;xx<b.x+b.w-15;xx+=30){ctx.fillRect(xx,b.y+12,12,8);ctx.fillRect(xx,b.y+b.h-20,12,8)}ctx.fillStyle='#d0b17a';ctx.fillRect(b.x+b.w/2-7,b.y+b.h-15,14,15)});
+ // parked cars
+ cars.forEach(c=>drawCar(c.x,c.y,c.angle,c.color,c.occupied));
+ people.forEach(p=>{ctx.fillStyle='#1d2631';ctx.fillRect(p.x-5,p.y-7,10,14);ctx.fillStyle=p.color;ctx.fillRect(p.x-4,p.y-8,8,8);});
+ cops.forEach(c=>{ctx.fillStyle='#172333';ctx.fillRect(c.x-11,c.y-8,22,16);ctx.fillStyle='#4ca5ef';ctx.fillRect(c.x-8,c.y-6,7,4);ctx.fillStyle='#f04c5e';ctx.fillRect(c.x+1,c.y-6,7,4);});
+ // mission target
+ let target=mission===0?{x:205,y:220,c:'#ffd34d'}:mission===1?{x:2050,y:1450,c:'#69e69a'}:mission===2?{x:205,y:220,c:'#69e69a'}:null;
+ if(target){ctx.strokeStyle=target.c;ctx.lineWidth=5;ctx.beginPath();ctx.arc(target.x,target.y,27+Math.sin(gameTime*4)*5,0,Math.PI*2);ctx.stroke();ctx.fillStyle=target.c;ctx.fillRect(target.x-4,target.y-4,8,8)}
+ if(player.inCar)drawCar(player.x,player.y,player.angle,player.car.color,true);else drawPlayer();
+}
+function drawCar(x,y,a,color,occupied){ctx.save();ctx.translate(x,y);ctx.rotate(a);ctx.fillStyle='#151b22';ctx.fillRect(-19,-12,38,24);ctx.fillStyle=color;ctx.fillRect(-16,-10,32,20);ctx.fillStyle='#a7c4c9';ctx.fillRect(-7,-8,13,16);ctx.fillStyle='#f9e7a0';ctx.fillRect(13,-8,3,5);ctx.fillRect(13,3,3,5);ctx.fillStyle='#202a31';ctx.fillRect(-13,-14,8,3);ctx.fillRect(6,-14,8,3);ctx.fillRect(-13,11,8,3);ctx.fillRect(6,11,8,3);ctx.restore()}
+function drawPlayer(){ctx.save();ctx.translate(player.x,player.y);ctx.rotate(player.angle);ctx.fillStyle='#17202a';ctx.fillRect(-9,-8,18,18);ctx.fillStyle='#f0bd85';ctx.fillRect(0,-6,9,12);ctx.fillStyle='#4cc6d4';ctx.fillRect(-8,-7,8,14);ctx.restore()}
+function render(){
+ ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#24382e';ctx.fillRect(0,0,cw,ch);
+ const zoom=Math.min(cw/600,ch/390,1.25),viewW=cw/zoom,viewH=ch/zoom;
+ let camX=clamp(player.x-viewW/2,0,W-viewW),camY=clamp(player.y-viewH/2,0,H-viewH);
+ ctx.save();ctx.scale(zoom,zoom);ctx.translate(-camX,-camY);drawWorld(camX,camY);ctx.restore();
+ // vignette and minimap
+ ctx.fillStyle='#0e1724dd';ctx.fillRect(cw-112,ch-112,100,100);ctx.strokeStyle='#9aabc0';ctx.strokeRect(cw-112,ch-112,100,100);
+ ctx.fillStyle='#60745f';ctx.fillRect(cw-108,ch-108,92,92);
+ ctx.fillStyle='#5d6870';for(let x=0;x<92;x+=16)ctx.fillRect(cw-108+x,ch-108,5,92);for(let y=0;y<92;y+=16)ctx.fillRect(cw-108,ch-108+y,92,5);
+ ctx.fillStyle='#ffc857';ctx.fillRect(cw-108+player.x/W*92-2,ch-108+player.y/H*92-2,5,5);
+ if(noticeT>0){ctx.font='bold 13px system-ui';let tw=ctx.measureText(notice).width+28;ctx.fillStyle='#101827e8';ctx.fillRect(cw/2-tw/2,95,tw,34);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(notice,cw/2,117)}
+}
+let last=performance.now();function loop(now){let dt=Math.min((now-last)/1000,.04);last=now;update(dt);render();for(let k in pressed)delete pressed[k];requestAnimationFrame(loop)}requestAnimationFrame(loop);
+})();
+</script></body></html>
